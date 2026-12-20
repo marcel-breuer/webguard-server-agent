@@ -10,17 +10,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing this repository.
 
 ## CI/CD-Pipeline
 
-Stand: 2026-11-15
+- `.github/workflows/quality.yml`: `make test` bei Pull Requests und Pushes auf `main`. Kein Format-/Vet-/Build-Job, keine Browser-/E2E-Tests.
+- `.github/workflows/release.yml`: bei Pushes auf `main` nächster Patch-Tag (`create-tag`), dann `release` (`make check`, Builds, `SHA256SUMS`).
+- Kein Dependabot, kein Auto-Merge-Workflow.
 
-Behalten:
-- `.github/workflows/quality.yml`: Unit-Tests (`make test`) bei Pull Requests und Pushes auf `main`.
-- `.github/workflows/release.yml`: Tag-Erstellung (`create-tag`, nächster Patch-Tag) und Release-Veröffentlichung (`release`, inkl. Quellprüfung `make check`, Builds und `SHA256SUMS`) bei Pushes auf `main`.
-
-Entfernt:
-- Dependabot-Konfiguration `.github/dependabot.yml`: Dependency-Updates, nicht nötig für die Pipeline.
-- `.github/workflows/dependabot-auto-merge.yml`: Auto-Merge für Dependabot-PRs, nicht nötig für die Pipeline.
-- Im Quality-Workflow entfernt: Format-/Vet-Prüfung (`make check` ohne Tests), Build der Linux-Artefakte und Debian-Pakete. Diese Schritte prüfen Stil bzw. Build, nicht die Funktion.
-
-Hinweis: Browser-/E2E-Tests existieren im Repo nicht; es gibt keinen Job dafür.
-
-Regel: Vor jedem PR lokal alle Pipeline-Schritte ausführen (`make test`, sowie für Releases `make check`, `make dist VERSION=dev`, `make deb VERSION=v0.0.0`).
+Regel: Vor jedem PR lokal alle Pipeline-Schritte ausführen (`make test`, für Releases zusätzlich `make check`, `make dist VERSION=dev`, `make deb VERSION=v0.0.0`).

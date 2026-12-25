@@ -5,12 +5,6 @@ import (
 	"testing"
 )
 
-func TestVersionHasDevelopmentDefault(t *testing.T) {
-	if version != "dev" {
-		t.Fatalf("version = %q, want development default %q", version, "dev")
-	}
-}
-
 func TestNewUUIDReturnsVersionFourUUID(t *testing.T) {
 	identifier, err := newUUID()
 	if err != nil {

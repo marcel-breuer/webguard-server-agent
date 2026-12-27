@@ -1,84 +1,93 @@
 # WebGuard Server Agent
 
-WebGuard Server Agent is a privacy-focused, outbound-only Linux agent for reporting bounded server telemetry to a WebGuard Server Health monitoring.
+[![Release](https://img.shields.io/github/v/release/marcel-breuer/webguard-server-agent)](https://github.com/marcel-breuer/webguard-server-agent/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-It is intended for customer-managed servers and reports CPU, memory, load, uptime, and optional local service-check results. The agent does not expose an inbound listener, execute remote commands, or collect filesystem, process, environment, or customer-payload data.
+A small Linux agent that sends CPU, memory, load, and uptime data to [WebGuard](https://github.com/marcel-breuer/webguard). It can also report the result of local HTTP and TCP checks for services that are not reachable from outside.
 
-The agent sends the versioned Server Health report defined by the [Core API contract](https://github.com/marcel-breuer/webguard/blob/main/docs/integrations/server-agent-api.md). It has no inbound listener, accepts no remote commands, and does not collect filesystem, process, environment, mount, cloud-metadata, or customer-payload data.
+The agent only makes outbound requests. It opens no port, accepts no remote commands, and does not collect filesystem, process, environment, mount, or cloud metadata.
 
-## Install and configure
+## Requirements
 
-### Debian and Ubuntu package
+- Linux with systemd on `amd64` or `arm64`
+- A Server Health monitoring in WebGuard, which provides the private report URL
 
-Download the matching `.deb` package from the [GitHub release](https://github.com/marcel-breuer/webguard-server-agent/releases), verify it against `SHA256SUMS`, and install it:
+## Installation
+
+### Debian and Ubuntu
+
+Download the `.deb` package and `SHA256SUMS` from the [latest release](https://github.com/marcel-breuer/webguard-server-agent/releases/latest), verify the checksum, and install the package:
 
 ```sh
+sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install ./webguard-server-agent_VERSION_ARCH.deb
 sudoedit /etc/webguard-server-agent/config.json
 sudo systemctl restart webguard-server-agent
 ```
 
-The package installs the systemd unit, creates the dedicated `webguard-server-agent` user, enables the service, and preserves configuration and queued reports during upgrades. Remove the package with `sudo apt-get remove webguard-server-agent`; use `sudo apt-get purge webguard-server-agent` only when you also intend to remove the configuration and queued reports.
+The package creates a dedicated system user and enables the systemd service. Upgrades keep the configuration and queued reports.
 
-### Manual installation
+### Other distributions
 
-Download a verified release for Linux `amd64` or `arm64`, verify its SHA-256 checksum, then unpack it on the customer server. Run the included installer as root:
+Clone this repository, download the binary for your architecture from the latest release, and verify its checksum. Then run the installer from the repository root:
 
 ```sh
-sudo ./scripts/install.sh ./webguard-server-agent
+chmod +x ./webguard-server-agent_VERSION_linux_ARCH
+sudo ./scripts/install.sh ./webguard-server-agent_VERSION_linux_ARCH
 sudoedit /etc/webguard-server-agent/config.json
 sudo systemctl enable --now webguard-server-agent
 ```
 
-The report URL is the private Server Health URL displayed in the WebGuard monitoring detail page. It is the only credential needed by the agent and must never be shared. The installer creates the dedicated `webguard-server-agent` system user, a root-owned configuration directory, and a state directory owned by that user.
+## Configuration
 
-Use [config.example.json](config.example.json) as the configuration reference. The default report interval is 60 seconds. Optional service checks must target `localhost` or a loopback IP address; their local targets, headers, and credentials never leave the server.
+Start from [`config.example.json`](config.example.json). Copy the report URL from the monitoring's detail page in WebGuard.
 
-```sh
-sudo webguard-server-agent --status
-sudo webguard-server-agent --once
-sudo journalctl -u webguard-server-agent -f
-```
+> [!IMPORTANT]
+> The report URL is the agent's only credential. Do not share it.
 
-For a manual upgrade, stop the unit, replace `/usr/bin/webguard-server-agent` with a checksum-verified release binary, and start it again. To roll back, repeat those steps with the prior verified binary. The on-disk queue is retained across restarts. To uninstall, disable the unit, remove the binary and unit file, then deliberately remove `/etc/webguard-server-agent` and `/var/lib/webguard-server-agent` only after retaining any configuration or queue data you need.
+The agent reports every 60 seconds by default; the minimum sampling interval is 10 seconds. You can add up to 20 local service checks. Their targets must be `localhost` or a loopback address, and targets, headers, and credentials never leave the server.
 
-## Reliability and privacy
-
-The agent verifies the report server using system certificate roots by default, supports an additional CA file, requires TLS 1.2 or newer when a custom CA is configured, and does not follow redirects. Reports are limited to 64 KiB, response bodies to 64 KiB, and each HTTP request to 15 seconds. Connection failures, timeouts, HTTP `429`, and `5xx` responses are retried at most 10 times with exponential backoff and jitter; the configured maximum delay is five minutes. Authentication, validation, redirect, and oversized-response failures are not retried. Logs redact the report URL and never include its token.
-
-The on-disk queue retains reports for the configured maximum age, up to 64 MiB and 4,096 reports. When it reaches either limit, it removes the oldest reports to make room. Each stored report is capped at 64 KiB. `--status` reads only local queue state and shows its report count, byte usage, and oldest report age; it does not contact the report endpoint. Host resource metrics are the documented report fields sent to Server Health, with no additional host inventory collected.
-
-## Collection and report contract
-
-Linux collection reads only `/proc/stat`, `/proc/loadavg`, `/proc/meminfo`, and `/proc/uptime`; the collector has no transport dependency. Optional service checks are limited to 20 configured loopback HTTP or TCP targets, each with a timeout of at most 30 seconds. HTTP checks do not follow redirects or read response bodies. The default sampling interval is 60 seconds and the minimum is 10 seconds.
-
-Reports use `schema_version: 1` and the field names represented by [the Core v1 fixture](testdata/core-v1-report.json). Compatible additions are optional JSON fields, which v1 decoders ignore. A change that renames or changes the meaning of an existing field requires a new schema version and a coordinated Core API rollout. Queued reports retain their original sample time and report ID across retries.
-
-To measure collection and delivery costs under constrained resources, run the benchmarks in the project container with one CPU and a 128 MiB memory limit:
+## Operation
 
 ```sh
-make bench
+sudo webguard-server-agent --status            # local queue state, no network access
+sudo webguard-server-agent --once              # collect and send one report
+sudo journalctl -u webguard-server-agent -f    # follow the logs
 ```
 
-The collection benchmark uses representative `/proc` samples and the delivery benchmark posts to a local test endpoint. Run them on the intended low-resource host class before changing sampling, retry, or queue defaults.
+**Upgrade a manual installation:** stop the service, replace `/usr/bin/webguard-server-agent` with a verified binary, and start the service again. To roll back, repeat this with the previous binary.
 
-The installed systemd unit uses a dedicated unprivileged user and hardening settings. It only permits outbound networking and access to its designated state directory.
+**Uninstall:** `sudo apt-get remove webguard-server-agent` keeps the configuration and queued reports; `purge` deletes them. For a manual installation, disable the service and remove the binary and unit file. Delete `/etc/webguard-server-agent` and `/var/lib/webguard-server-agent` only if you no longer need the configuration and queue.
+
+## Reliability and security
+
+- **Retries:** connection failures, timeouts, HTTP `429`, and `5xx` responses are retried up to 10 times with exponential backoff and jitter, at most five minutes apart. Authentication, validation, redirect, and oversized-response failures are not retried.
+- **Offline queue:** unsent reports are stored on disk up to the configured age, 64 MiB, or 4,096 reports. The oldest reports are removed first.
+- **Limits:** reports and response bodies are capped at 64 KiB, and each request at 15 seconds.
+- **TLS:** the agent verifies the server with the system certificates. You can add a custom CA file, which requires TLS 1.2 or newer. Redirects are not followed.
+- **Logs:** the report URL is redacted.
+- **Collection:** the agent reads only `/proc/stat`, `/proc/loadavg`, `/proc/meminfo`, and `/proc/uptime`.
+- **Service checks:** each check times out after at most 30 seconds. HTTP checks do not follow redirects or read response bodies.
+- **systemd:** the service runs as an unprivileged user with a hardened unit that can write only to its state directory.
+
+Reports follow the [server agent API contract](https://github.com/marcel-breuer/webguard/blob/main/docs/integrations/server-agent-api.md) with `schema_version: 1`; see the [example report](testdata/core-v1-report.json). New optional fields are compatible. Renaming a field or changing its meaning requires a new schema version and a matching WebGuard release. Retried reports keep their original sample time and report ID.
 
 ## Development
 
-Use Go 1.24 or the included Dockerfile. Run the complete quality suite with:
+Use Go 1.24 or the included Dockerfile.
 
 ```sh
-make check
-make dist VERSION=dev
+make check              # full quality suite
+make dist VERSION=dev   # release binaries
+make bench              # benchmarks with 1 CPU and 128 MiB memory
 ```
 
-Every merge to `main` creates the next patch version tag and publishes Linux `amd64` and `arm64` binaries, Debian packages, and SHA-256 checksums. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor and security guidance.
+Run the benchmarks on hardware similar to your target before changing sampling, retry, or queue defaults.
 
 ## Contributing
 
-Contributions are welcome. Please start with the repository guidance and open an issue before beginning larger changes.
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), and open an issue before starting a larger change.
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+[MIT](LICENSE)
